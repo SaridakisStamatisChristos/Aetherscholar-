@@ -102,6 +102,15 @@ def snapshot(source,destination,*,expected_sha256=None,restore=False):
                 target.close()
                 db.close()
         counts=validate_snapshot(tmp)
+        # Validate FTS5 external-content consistency on the private copy.
+        check=sqlite3.connect(tmp)
+        try:
+            check.execute("BEGIN")
+            for table in ("work_fts","document_fts"):
+                check.execute(f"INSERT INTO {table}({table},rank) VALUES('integrity-check',1)")
+        finally:
+            check.rollback()
+            check.close()
         # Read-only validation should not produce journals for a standalone file.
         if any(os.path.lexists(str(tmp)+s) for s in ("-wal","-shm","-journal")):
             raise ValueError("Snapshot is not standalone")

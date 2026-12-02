@@ -106,6 +106,29 @@ INSERT INTO document_fts(document_fts) VALUES('rebuild');
 INSERT INTO search_pages SELECT id,1,'' FROM searches;
 """
 
+def execute_statements(db,script):
+    # executescript implicitly commits a pending transaction. Split only on
+    # SQLite's complete-statement boundary (including trigger bodies).
+    pending=""
+    for line in script.splitlines(keepends=True):
+        pending+=line
+        if sqlite3.complete_statement(pending):
+            db.execute(pending)
+            pending=""
+    if pending.strip():
+        raise ValueError("Incomplete migration statement")
+
+def migrate(db):
+    from .review import MIGRATION_3
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        version=db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0,1,2,3): raise ValueError("Unsupported database schema version")
+        for target,script in enumerate((SCHEMA,MIGRATION_2,MIGRATION_3),1):
+            if version<target:
+                execute_statements(db,script)
+                db.execute(f"PRAGMA user_version={target}")
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -119,13 +142,8 @@ class Store:
             if version not in (0, 1, 2, 3):
                 raise ValueError("Unsupported database schema version")
             self.db.execute("PRAGMA journal_mode=WAL")
-            if version == 0:
-                self.db.executescript("BEGIN;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
-            if version < 2:
-                self.db.executescript("BEGIN;\n" + MIGRATION_2 + "\nPRAGMA user_version=2;\nCOMMIT;")
             if version < 3:
-                from .review import MIGRATION_3
-                self.db.executescript("BEGIN;\n" + MIGRATION_3 + "\nPRAGMA user_version=3;\nCOMMIT;")
+                migrate(self.db)
         except Exception:
             self.db.close()
             raise

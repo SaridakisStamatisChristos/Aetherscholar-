@@ -16,7 +16,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def fetch(url, headers=None):
-    request = urllib.request.Request(url, headers={"User-Agent":"AetherScholar/0.1 (scholarly metadata client)",**(headers or {})})
+    request = urllib.request.Request(url, headers={"User-Agent":"AetherScholar/1.0 (scholarly metadata client)",**(headers or {})})
     with urllib.request.build_opener(NoRedirect()).open(request,timeout=25) as response:
         data = response.read(MAX_BYTES+1)
         if len(data)>MAX_BYTES:
@@ -65,9 +65,10 @@ ARX="{http://arxiv.org/schemas/atom}"
 def arxiv(query,limit,transport=fetch):
     params={"search_query":"all:"+query,"start":0,"max_results":limit}
     data=transport("https://export.arxiv.org/api/query?"+urllib.parse.urlencode(params),{})
-    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+    text=data.decode("utf-8-sig")
+    if "\x00" in text or "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
         raise ValueError("Unexpected XML declarations")
-    root=ET.fromstring(data)
+    root=ET.fromstring(text)
     if root.tag != ATOM+"feed":
         raise ValueError("Unexpected arXiv response")
     results=[]

@@ -9,26 +9,36 @@ def read_document(path):
     path=Path(path)
     if path.stat().st_size>64_000_000:
         raise ValueError("Input file exceeds 64 MB")
+    if path.suffix.lower()==".epub":
+        from .epub import read_epub
+        return read_epub(path)
     if path.suffix.lower()==".pdf":
         try:
             from pypdf import PdfReader
         except ImportError as exc:
             raise ValueError("Install the optional PDF extra: pip install '.[pdf]'") from exc
-        reader=PdfReader(path)
+        from pypdf.errors import PyPdfError
+        try:
+            reader=PdfReader(path)
+        except PyPdfError as exc:
+            raise ValueError("Invalid or unsupported PDF") from exc
         if reader.is_encrypted:
             raise ValueError("Encrypted PDF is not supported")
         if len(reader.pages)>2000:
             raise ValueError("PDF exceeds 2000-page limit")
         result=[]
         for number,page in enumerate(reader.pages,1):
-            content=page.extract_text() or ""
+            try:
+                content=page.extract_text() or ""
+            except PyPdfError as exc:
+                raise ValueError("PDF text extraction failed") from exc
             if content.strip():
                 result.append((f"{path.name}#page={number}",content))
         if not result:
             raise ValueError("No extractable text; OCR is not included")
         return result
     if path.suffix.lower() not in {".txt",".md",".text"}:
-        raise ValueError("Supported documents: UTF-8 text, Markdown and optional PDF")
+        raise ValueError("Supported documents: UTF-8 text, Markdown, EPUB and optional PDF")
     return [(path.name,path.read_text(encoding="utf-8"))]
 
 def import_works(store,path,project=None):

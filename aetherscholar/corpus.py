@@ -42,6 +42,7 @@ def ingest(store,root,project=None,max_files=10000):
                 local=Path(tmp)/("source"+path.suffix.lower())
                 local.write_bytes(raw)
                 docs=read_document(local)
+                if path.suffix.lower() in {".txt",".text",".md"}: docs=[("text",content) for _,content in docs]
             work=Work("local-file",sha,path.stem)
             with store.db:
                 store.db.execute("BEGIN IMMEDIATE")
