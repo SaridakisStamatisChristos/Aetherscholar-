@@ -15,6 +15,8 @@ from .literature import paged_discover,citation_graph
 from .fulltext import acquire,search_documents
 from . import review
 from .studio import serve_studio
+from . import intelligence
+from .orchestration import research_run
 
 def parser():
     p=argparse.ArgumentParser(prog="aetherscholar",description="Local scholarly research and evidence workspace")
@@ -50,6 +52,11 @@ def parser():
     a=sub.add_parser("extract"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("field"); a.add_argument("value"); a.add_argument("document"); a.add_argument("start",type=int); a.add_argument("end",type=int)
     a=sub.add_parser("bias"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("domain"); a.add_argument("judgment",choices=["low","some concerns","high","unclear"]); a.add_argument("rationale")
     a=sub.add_parser("studio"); a.add_argument("--port",type=int,default=8765)
+    a=sub.add_parser("plan"); a.add_argument("project",type=int)
+    a=sub.add_parser("retrieve"); a.add_argument("project",type=int); a.add_argument("query"); a.add_argument("--limit",type=int,default=12); a.add_argument("--scope",choices=["include","pending","all"],default="include")
+    a=sub.add_parser("synthesize"); a.add_argument("project",type=int)
+    a=sub.add_parser("research-run"); a.add_argument("project",type=int); a.add_argument("--model",required=True); a.add_argument("--critic"); a.add_argument("--output")
+    a=sub.add_parser("validate-draft"); a.add_argument("project",type=int); a.add_argument("file")
     sub.add_parser("audit")
     a=sub.add_parser("serve"); a.add_argument("--port",type=int,default=8765)
     return p
@@ -90,6 +97,18 @@ def run(s,a):
     if c=="field": review.define_field(s,a.project,a.name,a.description); return {"defined":True}
     if c=="extract": return {"extraction_id":review.extract(s,a.project,a.work,a.field,a.value,a.document,a.start,a.end)}
     if c=="bias": return {"bias_id":review.assess_bias(s,a.project,a.work,a.domain,a.judgment,a.rationale)}
+    if c=="plan": return intelligence.plan(s,a.project)
+    if c=="retrieve": return intelligence.retrieve(s,a.project,a.query,a.limit,a.scope)
+    if c=="synthesize": return intelligence.synthesize(s,a.project)
+    if c=="research-run":
+        result=research_run(s,a.project,a.model,a.critic)
+        if a.output:
+            with Path(a.output).open("x",encoding="utf-8",newline="\n") as f: json.dump(result,f,ensure_ascii=False,indent=2)
+        return result
+    if c=="validate-draft":
+        with Path(a.file).open("rb") as f: data=f.read(4_000_001)
+        if len(data)>4_000_000: raise ValueError("Bundle too large")
+        return intelligence.audit_bundle(s,a.project,json.loads(data))
     if c=="audit": return s.audit()
     if c=="packet": return evidence_packet(s,a.project)
     if c=="suggest": return suggest(s,a.project,a.model)

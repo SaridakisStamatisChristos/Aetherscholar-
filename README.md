@@ -1,6 +1,6 @@
 # AetherScholar
 
-**Local-first scientific research and evidence workspace.** v0.3 development candidate.
+**Local-first scientific research and evidence workspace.** v0.4 development candidate.
 
 AetherScholar separates literature discovery, identity, source text, evidence, and human scholarly judgment. It runs on ordinary CPU hardware; no mandatory API key, model or cloud database.
 
@@ -75,3 +75,15 @@ python -m aetherscholar studio
 ```
 
 Open http://127.0.0.1:8765. The interactive studio supports explicit discovery, project and candidate management, two-stage screening and adjudication, text paste, evidence linking, extraction, bias judgments, full-text search and JSON download. Reviewer names are local self-reported labels, not authenticated accounts. The old read-only `serve` command still works. Schema 3 migrates existing libraries on open; back up first. See [Campaign H](docs/CAMPAIGN_H.md) for security boundaries, review semantics and limitations.
+
+## Scholarly intelligence (v0.4)
+
+```sh
+python -m aetherscholar plan 1
+python -m aetherscholar retrieve 1 "immune response"
+python -m aetherscholar synthesize 1
+python -m aetherscholar research-run 1 --model YOUR_LOCAL_MODEL --critic YOUR_SECOND_LOCAL_MODEL --output draft.json
+python -m aetherscholar validate-draft 1 draft.json
+```
+
+The first three commands need no model or network. The optional fourth command contacts only the local Ollama instance and only sends included, claim-linked evidence. Model names must refer to installed models. Its outputs are drafts, not verified claims; the final command checks exact current context and structural citations, not semantic truth. Studio includes an Intelligence view for deterministic retrieval and evidence assessment. No database schema change. See [Campaign I](docs/CAMPAIGN_I.md).

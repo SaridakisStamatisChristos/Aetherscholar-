@@ -25,3 +25,6 @@ v0.2 implementation includes Europe PMC, bounded pagination, citation graph, lic
 
 ## Campaign H checkpoint
 Editable local studio, reviewer labels, adjudication with dependency invalidation, PRISMA-oriented record counts, extraction fields and custom bias judgments implemented. Tests target transitions and local HTTP security. Authenticated independent users, validated bias instruments, analysis notebooks and independent UX assessment remain deferred.
+
+## Campaign I checkpoint
+Deterministic planner, bounded lexical rank fusion, exact-span retrieval, claim evidence dossier, annotated contradiction classification, structurally validated model draft/critique bundles and freshness checks implemented. Browser intelligence view and CLI integrated. Live model quality, retrieval benchmarks, semantic entailment and independent scholarly validation remain unverified.

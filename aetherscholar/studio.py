@@ -12,6 +12,7 @@ from .model import Work
 from . import review
 from .literature import paged_discover,citation_graph
 from .fulltext import acquire,search_documents
+from . import intelligence
 
 STYLE="""*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182b3d;font:15px/1.5 system-ui,sans-serif}
 header{background:#18344c;color:white;padding:18px 5%}header a{color:white;text-decoration:none}
@@ -62,7 +63,7 @@ def render(store,token,params):
     if not 0<=offset<=100000: raise ValueError("Invalid page offset")
     body=['<header><h1><a href="/">AetherScholar</a></h1><span>Research studio · local workspace</span></header><main>']
     body.append('<nav><a href="/">Projects and library</a>')
-    if p is not None: body.append(link("Project",project=p))
+    if p is not None: body.append(link("Project",project=p)+link("Intelligence",project=p,view="intelligence"))
     body.append('</nav>')
     if params.get("notice")=="saved": body.append('<p role="status" class="status">Action saved.</p>')
     if p is None:
@@ -81,6 +82,24 @@ def render(store,token,params):
     else:
         project=store.one("SELECT * FROM projects WHERE id=?",(p,))
         body.append('<section><h2>'+e(project["name"])+'</h2><p>'+e(project["question"])+'</p><small>'+e(project["criteria"])+'</small><p><a href="/export?project='+str(p)+'">Download research JSON</a></p></section>')
+        if params.get("view")=="intelligence":
+            dossier=intelligence.synthesize(store,p)
+            body.append('<section><h2>Research intelligence</h2><p class="muted">Deterministic dossier. Source stances are human annotations, not proof.</p>')
+            body.append('<h3>Research plan</h3><ol>'+''.join('<li>'+e(t["objective"])+'</li>' for t in intelligence.plan(store,p)["tasks"])+'</ol>')
+            for claim,assessment in zip(dossier["context"]["claims"],dossier["assessments"]):
+                body.append('<article><h3>'+e(claim["statement"])+'</h3><p class="status">'+e(assessment["status"])+'</p>')
+                body.append('<p>Supporting works: '+str(len(assessment["supporting_works"]))+' · Contradicting works: '+str(len(assessment["contradicting_works"]))+'</p>')
+                for ev in claim["evidence"]:
+                    body.append('<blockquote>'+e(ev["quote"])+'</blockquote><p>'+e(ev["stance"])+' · '+link(ev["title"],project=p,work=ev["work_id"],document=ev["document_id"])+' · '+e(ev["locator"])+'</p>')
+                body.append('</article>')
+            body.append('<h3>Retrieve included source passages</h3><form method="get" action="/"><input type="hidden" name="project" value="'+str(p)+'"><input type="hidden" name="view" value="intelligence">'+input_field("q","Research query",value=q)+'<button>Retrieve</button></form>')
+            if q:
+                hits=intelligence.retrieve(store,p,q)
+                body.append('<p>'+e(hits["note"])+'</p>')
+                for hit in hits["passages"]:
+                    body.append('<article>'+link(hit["title"],project=p,work=hit["work_id"],document=hit["document_id"])+'<blockquote>'+e(hit["quote"])+'</blockquote><small>'+e(hit["locator"])+' · offsets '+str(hit["start"])+'–'+str(hit["end"])+'</small></article>')
+            body.append('</section><p>Optional model drafting is available through the explicit local CLI research-run command.</p>')
+            return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AetherScholar Intelligence</title><style>'+STYLE+'</style></head>'+''.join(body)+'</main></html>'
         reviewers=store.rows("SELECT name FROM reviewers WHERE project_id=? ORDER BY name",(p,))
         reviewer_options=[(x["name"],x["name"]) for x in reviewers]
         stages=[("abstract","Abstract"),("fulltext","Full text")]
