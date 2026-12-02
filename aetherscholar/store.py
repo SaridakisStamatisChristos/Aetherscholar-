@@ -183,6 +183,8 @@ class Store:
                 (name.strip(),question.strip(),criteria,now())).lastrowid
 
     def _candidate(self, project, work):
+        self.one("SELECT id FROM projects WHERE id=?",(project,))
+        self.one("SELECT id FROM works WHERE id=?",(work,))
         self.db.execute("INSERT OR IGNORE INTO candidates VALUES(?,?,'pending','')", (project,work))
 
     def candidate(self, project, work):

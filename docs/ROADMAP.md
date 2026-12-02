@@ -22,3 +22,6 @@ Verified migrations and backup/restore, provider contracts and live smoke, full 
 
 ## Campaign G checkpoint
 v0.2 implementation includes Europe PMC, bounded pagination, citation graph, licensed JATS acquisition and local document FTS. See CAMPAIGN_G.md for exact coverage and remaining gates. No assertion of live API verification.
+
+## Campaign H checkpoint
+Editable local studio, reviewer labels, adjudication with dependency invalidation, PRISMA-oriented record counts, extraction fields and custom bias judgments implemented. Tests target transitions and local HTTP security. Authenticated independent users, validated bias instruments, analysis notebooks and independent UX assessment remain deferred.

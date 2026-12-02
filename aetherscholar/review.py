@@ -122,6 +122,9 @@ def adjudicate(store,project,work,stage,decision,adjudicator,reason):
         votes=latest_votes(store,project,work,stage)
         if len(votes)<2 or adjudicator in {v["reviewer"] for v in votes}:
             raise ValueError("Two distinct reviewers and a separate adjudicator are required")
+        current=stage_state(store,project,work,stage)["adjudication"]
+        if current and (current["decision"],current["adjudicator"],current["reason"])==(decision,adjudicator,reason):
+            return current["id"]
         parent=stage_state(store,project,work,"abstract")["adjudication"]["id"] if stage=="fulltext" else None
         result=store.db.execute("INSERT INTO adjudications(project_id,work_id,stage,decision,adjudicator,reason,vote_ids,at,parent_adjudication) VALUES(?,?,?,?,?,?,?,?,?)",
             (project,work,stage,decision,adjudicator,reason,canonical(sorted(v["id"] for v in votes)),now(),parent)).lastrowid

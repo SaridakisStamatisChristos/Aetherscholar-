@@ -1,6 +1,6 @@
 # AetherScholar
 
-**Local-first scientific research and evidence workspace.** v0.2 development candidate.
+**Local-first scientific research and evidence workspace.** v0.3 development candidate.
 
 AetherScholar separates literature discovery, identity, source text, evidence, and human scholarly judgment. It runs on ordinary CPU hardware; no mandatory API key, model or cloud database.
 
@@ -67,3 +67,11 @@ python -m aetherscholar search-text "immune response" --project 1
 ```
 
 Replace WORK_ID and PMCID with identifiers from a matching Europe PMC open-access discovery result. Only explicit CC-BY-4.0/CC0 JATS with matching identity is accepted; unsupported XML and licenses are rejected. The database migrates from schema 1 to 2 on open; back up the database before upgrading. Existing JSON exports remain schema 1 with additive extension fields. See [Campaign G](docs/CAMPAIGN_G.md) for limitations.
+
+## Interactive research studio (v0.3)
+
+```sh
+python -m aetherscholar studio
+```
+
+Open http://127.0.0.1:8765. The interactive studio supports explicit discovery, project and candidate management, two-stage screening and adjudication, text paste, evidence linking, extraction, bias judgments, full-text search and JSON download. Reviewer names are local self-reported labels, not authenticated accounts. The old read-only `serve` command still works. Schema 3 migrates existing libraries on open; back up first. See [Campaign H](docs/CAMPAIGN_H.md) for security boundaries, review semantics and limitations.
