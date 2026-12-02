@@ -116,13 +116,16 @@ class Store:
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2):
+            if version not in (0, 1, 2, 3):
                 raise ValueError("Unsupported database schema version")
             self.db.execute("PRAGMA journal_mode=WAL")
             if version == 0:
                 self.db.executescript("BEGIN;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
             if version < 2:
                 self.db.executescript("BEGIN;\n" + MIGRATION_2 + "\nPRAGMA user_version=2;\nCOMMIT;")
+            if version < 3:
+                from .review import MIGRATION_3
+                self.db.executescript("BEGIN;\n" + MIGRATION_3 + "\nPRAGMA user_version=3;\nCOMMIT;")
         except Exception:
             self.db.close()
             raise
@@ -203,6 +206,9 @@ class Store:
         if status not in {"pending","include","exclude"} or not reason.strip():
             raise ValueError("Screening requires a valid decision and nonblank rationale")
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.rows("SELECT id FROM review_votes WHERE project_id=? AND work_id=? LIMIT 1",(project,work)):
+                raise ValueError("Structured review active; use adjudication")
             cursor = self.db.execute("UPDATE candidates SET status=?,reason=? WHERE project_id=? AND work_id=?",
                 (status,reason,project,work))
             if cursor.rowcount != 1:
@@ -308,6 +314,8 @@ class Store:
                 if expected!=actual: raise ValueError("Missing or unexpected extracted documents")
             except (ValueError,TypeError,KeyError,AttributeError,SyntaxError):
                 failures.append("acquisition:"+a["id"])
+        from .review import audit_review
+        failures += audit_review(self)
         failures += ["foreign key:"+str(tuple(row)) for row in self.db.execute("PRAGMA foreign_key_check")]
         integrity = self.db.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
@@ -320,7 +328,8 @@ class Store:
         acquisitions=self.rows("SELECT a.* FROM acquisitions a JOIN candidates c ON c.work_id=a.work_id WHERE c.project_id=? ORDER BY a.id",(project,))
         for a in acquisitions:
             a["raw_xml_base64"]=base64.b64encode(a.pop("raw_xml")).decode("ascii")
-        return {"schema":1,"extension_schema":2,"report":report,"acquisitions":acquisitions,
+        from .review import review_export
+        return {"schema":1,"extension_schema":3,"review":review_export(self,project),"report":report,"acquisitions":acquisitions,
                 "acquisition_documents":self.rows("SELECT d.* FROM acquisition_documents d JOIN acquisitions a ON a.id=d.acquisition_id JOIN candidates c ON c.work_id=a.work_id WHERE c.project_id=? ORDER BY d.acquisition_id,d.document_id",(project,)),
                 "works":self.rows("SELECT w.* FROM works w JOIN candidates c ON w.id=c.work_id WHERE c.project_id=? ORDER BY w.id",(project,)),
                 "aliases":self.rows("SELECT a.* FROM aliases a JOIN candidates c ON a.work_id=c.work_id WHERE c.project_id=? ORDER BY a.alias",(project,)),

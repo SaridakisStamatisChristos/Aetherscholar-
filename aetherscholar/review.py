@@ -15,7 +15,7 @@ CREATE TABLE review_votes(
  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, work_id TEXT NOT NULL,
  reviewer TEXT NOT NULL, stage TEXT NOT NULL CHECK(stage IN ('abstract','fulltext')),
  decision TEXT NOT NULL CHECK(decision IN ('include','exclude','uncertain')),
- reason TEXT NOT NULL, at TEXT NOT NULL,
+ reason TEXT NOT NULL, at TEXT NOT NULL, parent_adjudication INTEGER REFERENCES adjudications(id),
  FOREIGN KEY(project_id,work_id) REFERENCES candidates(project_id,work_id),
  FOREIGN KEY(project_id,reviewer) REFERENCES reviewers(project_id,name)
 );
@@ -24,7 +24,7 @@ CREATE TABLE adjudications(
  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, work_id TEXT NOT NULL,
  stage TEXT NOT NULL CHECK(stage IN ('abstract','fulltext')),
  decision TEXT NOT NULL CHECK(decision IN ('include','exclude')),
- adjudicator TEXT NOT NULL, reason TEXT NOT NULL, vote_ids TEXT NOT NULL, at TEXT NOT NULL,
+ adjudicator TEXT NOT NULL, reason TEXT NOT NULL, vote_ids TEXT NOT NULL, at TEXT NOT NULL, parent_adjudication INTEGER REFERENCES adjudications(id),
  FOREIGN KEY(project_id,work_id) REFERENCES candidates(project_id,work_id),
  FOREIGN KEY(project_id,adjudicator) REFERENCES reviewers(project_id,name)
 );
@@ -61,16 +61,21 @@ def register(store,project,name):
     return name
 
 def latest_votes(store,project,work,stage):
-    return store.rows("""SELECT v.* FROM review_votes v WHERE project_id=? AND work_id=? AND stage=?
+    parent=None
+    if stage=="fulltext":
+        a=stage_state(store,project,work,"abstract")
+        if a["state"]!="include": return []
+        parent=a["adjudication"]["id"]
+    return store.rows("""SELECT v.* FROM review_votes v WHERE project_id=? AND work_id=? AND stage=? AND parent_adjudication IS ?
         AND id=(SELECT MAX(n.id) FROM review_votes n WHERE n.project_id=v.project_id AND n.work_id=v.work_id
-        AND n.stage=v.stage AND n.reviewer=v.reviewer) ORDER BY reviewer""",(project,work,stage))
+        AND n.stage=v.stage AND n.reviewer=v.reviewer AND n.parent_adjudication IS v.parent_adjudication) ORDER BY reviewer""",(project,work,stage,parent))
 
 def stage_state(store,project,work,stage):
     if stage not in {"abstract","fulltext"}: raise ValueError("Invalid review stage")
     votes=latest_votes(store,project,work,stage)
     ids=sorted(v["id"] for v in votes)
     final=store.rows("SELECT * FROM adjudications WHERE project_id=? AND work_id=? AND stage=? ORDER BY id DESC LIMIT 1",(project,work,stage))
-    current=final[0] if final and json.loads(final[0]["vote_ids"])==ids else None
+    current=final[0] if final and len(ids)>=2 and json.loads(final[0]["vote_ids"])==ids else None
     if current: state=current["decision"]
     elif len(votes)<2: state="awaiting reviewers"
     elif len({v["decision"] for v in votes})!=1 or votes[0]["decision"]=="uncertain": state="conflict"
@@ -87,8 +92,9 @@ def vote(store,project,work,reviewer,stage,decision,reason):
             raise ValueError("Abstract stage must be adjudicated include first")
         if stage=="fulltext" and not store.rows("SELECT id FROM documents WHERE work_id=? LIMIT 1",(work,)):
             raise ValueError("Full-text stage requires stored source text")
-        result=store.db.execute("INSERT INTO review_votes(project_id,work_id,reviewer,stage,decision,reason,at) VALUES(?,?,?,?,?,?,?)",
-            (project,work,reviewer,stage,decision,reason,now())).lastrowid
+        parent=stage_state(store,project,work,"abstract")["adjudication"]["id"] if stage=="fulltext" else None
+        result=store.db.execute("INSERT INTO review_votes(project_id,work_id,reviewer,stage,decision,reason,at,parent_adjudication) VALUES(?,?,?,?,?,?,?,?)",
+            (project,work,reviewer,stage,decision,reason,now(),parent)).lastrowid
         # A vote revision invalidates prior adjudication, and thus final eligibility.
         _sync(store,project,work)
         return result
@@ -116,8 +122,9 @@ def adjudicate(store,project,work,stage,decision,adjudicator,reason):
         votes=latest_votes(store,project,work,stage)
         if len(votes)<2 or adjudicator in {v["reviewer"] for v in votes}:
             raise ValueError("Two distinct reviewers and a separate adjudicator are required")
-        result=store.db.execute("INSERT INTO adjudications(project_id,work_id,stage,decision,adjudicator,reason,vote_ids,at) VALUES(?,?,?,?,?,?,?,?)",
-            (project,work,stage,decision,adjudicator,reason,canonical(sorted(v["id"] for v in votes)),now())).lastrowid
+        parent=stage_state(store,project,work,"abstract")["adjudication"]["id"] if stage=="fulltext" else None
+        result=store.db.execute("INSERT INTO adjudications(project_id,work_id,stage,decision,adjudicator,reason,vote_ids,at,parent_adjudication) VALUES(?,?,?,?,?,?,?,?,?)",
+            (project,work,stage,decision,adjudicator,reason,canonical(sorted(v["id"] for v in votes)),now(),parent)).lastrowid
         _sync(store,project,work)
         return result
 
@@ -191,9 +198,18 @@ def audit_review(store):
             if not isinstance(ids,list) or len(ids)<2 or any(type(i) is not int for i in ids) or ids!=sorted(set(ids)):
                 raise ValueError("Invalid vote IDs")
             votes=[store.one("SELECT * FROM review_votes WHERE id=?",(i,)) for i in ids]
-            if any((v["project_id"],v["work_id"],v["stage"])!=(a["project_id"],a["work_id"],a["stage"]) or v["reviewer"]==a["adjudicator"] or v["at"]>a["at"] for v in votes):
+            if any((v["project_id"],v["work_id"],v["stage"])!=(a["project_id"],a["work_id"],a["stage"]) or v["reviewer"]==a["adjudicator"] or v["at"]>a["at"] or v["parent_adjudication"]!=a["parent_adjudication"] for v in votes):
                 raise ValueError("Invalid adjudication vote provenance")
             if len({v["reviewer"] for v in votes})!=len(votes): raise ValueError("Duplicate reviewer")
         except (ValueError,TypeError,KeyError):
             failures.append("adjudication:"+str(a["id"]))
+    for c in store.rows("SELECT DISTINCT project_id,work_id FROM review_votes"):
+        try:
+            a=stage_state(store,c["project_id"],c["work_id"],"abstract")
+            f=stage_state(store,c["project_id"],c["work_id"],"fulltext")
+            expected="exclude" if a["state"]=="exclude" else f["state"] if a["state"]=="include" and f["state"] in {"include","exclude"} else "pending"
+            actual=store.one("SELECT status FROM candidates WHERE project_id=? AND work_id=?",(c["project_id"],c["work_id"]))["status"]
+            if expected!=actual: failures.append("review-state:"+c["work_id"])
+        except (ValueError,TypeError,KeyError):
+            failures.append("review-state:"+c["work_id"])
     return failures
