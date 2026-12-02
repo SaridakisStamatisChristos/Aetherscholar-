@@ -1,8 +1,26 @@
 # AetherScholar
 
-**Local-first scientific research and evidence workspace.** v0.4 development candidate.
+**Local-first scientific research and evidence workspace.** v1.0 release candidate.
 
 AetherScholar separates literature discovery, identity, source text, evidence, and human scholarly judgment. It runs on ordinary CPU hardware; no mandatory API key, model or cloud database.
+
+## Installation
+
+Linux, macOS and Raspberry Pi OS (Python 3.11+ with SQLite FTS5 and venv):
+
+```sh
+sh install.sh
+.venv/bin/python -m aetherscholar studio
+```
+
+Windows PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+.\.venv\Scripts\python.exe -m aetherscholar studio
+```
+
+Open http://127.0.0.1:8765. Add `--pdf` on Unix or `-Pdf` on PowerShell for the optional PDF dependency. Installers may download build or PDF dependencies; runtime core is offline. No admin privileges required. Use a trusted local machine.
 
 ## Quick start (Windows / Linux / macOS)
 
@@ -29,7 +47,7 @@ python -m aetherscholar export 1 review.bib --format bibtex
 python -m aetherscholar serve
 ```
 
-Open http://127.0.0.1:8765 for the read-only library and project dashboard. All write operations are currently CLI commands. Use `--db path.sqlite` before the command to select another database.
+Open http://127.0.0.1:8765 for the read-only library and project dashboard. Use the separate studio command for editable browser workflows. Use `--db path.sqlite` before the command to select another database.
 
 ## Real literature discovery
 
@@ -37,7 +55,7 @@ Open http://127.0.0.1:8765 for the read-only library and project dashboard. All 
 python -m aetherscholar discover "retrieval augmented generation" --provider crossref --provider arxiv --provider openalex --project 1 --limit 20
 ```
 
-Discovery is explicit, bounded to 100 results per provider per command, with search provenance and separate failure reporting. Set CROSSREF_MAILTO optionally for polite access; OPENALEX_API_KEY can be supplied as an environment variable subject to provider access limits. API credentials are not committed. Live metadata APIs may be unavailable or rate-limited. No automatic full-text download.
+Discovery is explicit, bounded to 100 results per provider per command, with search provenance and separate failure reporting. Set CROSSREF_MAILTO optionally for polite access; OPENALEX_API_KEY can be supplied as an environment variable subject to provider access limits. API credentials are not committed. Live metadata APIs may be unavailable or rate-limited. Full-text acquisition is explicit and license-gated.
 
 Provider references: [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/), [arXiv API](https://info.arxiv.org/help/api/user-manual.html), [OpenAlex API](https://help.openalex.org/api/).
 
@@ -55,7 +73,7 @@ Provider references: [Crossref REST API](https://www.crossref.org/documentation/
 python -m unittest discover -s tests -v
 ```
 
-See [architecture and contracts](docs/ARCHITECTURE.md) and [release roadmap](docs/ROADMAP.md). This is a development candidate, not independently certified or a complete automated systematic-review product. Database hashes detect accidental changes; they do not prove source authenticity. Do not upload research exports containing confidential or copyrighted source text without authorization.
+See [architecture and contracts](docs/ARCHITECTURE.md) and [release roadmap](docs/ROADMAP.md). This is a release candidate, not independently certified or a complete automated systematic-review product. Database hashes detect accidental changes; they do not prove source authenticity. Do not upload research exports containing confidential or copyrighted source text without authorization.
 
 ## Literature expansion (v0.2)
 
@@ -87,3 +105,33 @@ python -m aetherscholar validate-draft 1 draft.json
 ```
 
 The first three commands need no model or network. The optional fourth command contacts only the local Ollama instance and only sends included, claim-linked evidence. Model names must refer to installed models. Its outputs are drafts, not verified claims; the final command checks exact current context and structural citations, not semantic truth. Studio includes an Intelligence view for deterministic retrieval and evidence assessment. No database schema change. See [Campaign I](docs/CAMPAIGN_I.md).
+
+## Local book library
+
+```sh
+python -m aetherscholar ingest-directory "/path/to/books" --max-files 10000
+python -m aetherscholar search-text "dialectical materialism"
+```
+
+Supports unencrypted UTF-8 EPUB, TXT, Markdown and optional text-based PDF. Files are identified by their SHA-256 bytes, with duplicate copies sharing a work identity. The filename supplies a title; this is not automatic ISBN/author cataloguing. The extracted texts and source filename/hash provenance are retained, not the original binaries. Maintain your original book files. No OCR, DRM handling or MOBI support. Failed files are reported without rolling back successful ones. Symlinks are skipped in ordinary traversal; use trusted source directories. To add books to an existing project, include `--project ID`.
+
+## Backup and recovery
+
+```sh
+python -m aetherscholar --db library.sqlite backup library-backup.sqlite
+python -m aetherscholar restore library-backup.sqlite recovered.sqlite
+python -m aetherscholar --db recovered.sqlite audit
+```
+
+The backup reports a SHA-256; optionally pass it to restore with `--sha256 HASH`. Recovery accepts trusted standalone schema-v3 backups, validates the library and FTS consistency, and never overwrites existing files or stale sidecars. Restore to a new name, inspect it, and only then switch to that database. Requires a filesystem supporting same-directory hard links. For older databases, preserve a consistent SQLite backup before upgrading with a supported SQLite tool; never copy only the main file of an active WAL database. Keep independent backup copies.
+
+## Release qualification
+
+```sh
+python -m aetherscholar doctor
+python -m aetherscholar case-study
+python -m aetherscholar benchmark --works 10000 --queries 7
+python -m aetherscholar live-smoke
+```
+
+Only the last command contacts public metadata services. It sends a fixed public query, not library contents. CI executes deterministic tests, installer smoke, wheel packaging, a synthetic review/recovery case and a measured synthetic corpus benchmark. Live provider qualification is separate and explicitly invoked. See [Campaign J](docs/CAMPAIGN_J.md) and [Operations](docs/OPERATIONS.md) for precise guarantees and outstanding external qualification.

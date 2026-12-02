@@ -334,6 +334,25 @@ class Store:
                 if expected!=actual: raise ValueError("Missing or unexpected extracted documents")
             except (ValueError,TypeError,KeyError,AttributeError,SyntaxError):
                 failures.append("acquisition:"+a["id"])
+        # Relational provenance checks complement exact-content hashing.
+        for e in self.rows("""SELECT e.id FROM evidence e JOIN claims c ON c.id=e.claim_id
+            JOIN documents d ON d.id=e.document_id LEFT JOIN candidates k ON k.project_id=c.project_id AND k.work_id=d.work_id
+            WHERE k.work_id IS NULL"""):
+            failures.append("evidence-scope:"+str(e["id"]))
+        for row in self.rows("""SELECT r.search_id,r.rank FROM search_results r JOIN searches s ON s.id=r.search_id
+            JOIN snapshots p ON p.id=r.snapshot_id WHERE r.work_id IS NULL OR r.work_id!=p.work_id OR r.rank IS NULL OR r.rank<1 OR s.status!='ok'"""):
+            failures.append("search-provenance:"+str(row["search_id"])+":"+str(row["rank"]))
+        for row in self.rows("""SELECT c.project_id,c.work_id FROM candidates c
+            LEFT JOIN screening_events e ON e.id=(SELECT MAX(n.id) FROM screening_events n WHERE n.project_id=c.project_id AND n.work_id=c.work_id)
+            WHERE c.project_id IS NULL OR c.work_id IS NULL
+            OR (e.id IS NULL AND (c.status!='pending' OR c.reason!=''))
+            OR (e.id IS NOT NULL AND (e.status!=c.status OR e.reason!=c.reason))"""):
+            failures.append("screening-history:"+str(row["project_id"])+":"+str(row["work_id"]))
+        for row in self.rows("""SELECT v.id FROM review_votes v LEFT JOIN adjudications a ON a.id=v.parent_adjudication
+            WHERE (v.stage='abstract' AND v.parent_adjudication IS NOT NULL)
+            OR (v.stage='fulltext' AND (a.id IS NULL OR a.stage!='abstract' OR a.decision!='include'
+            OR a.project_id!=v.project_id OR a.work_id!=v.work_id OR a.at>v.at))"""):
+            failures.append("review-parent:"+str(row["id"]))
         from .review import audit_review
         failures += audit_review(self)
         failures += ["foreign key:"+str(tuple(row)) for row in self.db.execute("PRAGMA foreign_key_check")]

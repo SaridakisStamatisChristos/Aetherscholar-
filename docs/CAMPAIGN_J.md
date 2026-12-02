@@ -20,3 +20,13 @@ Distributed deployment, multi-tenant identity, container orchestration and produ
 ## File batches
 1. recovery.py, corpus.py, epub.py and contract: non-destructive storage and local book ingestion.
 2. qualification.py, CLI and installer/CI integration, regression tests and operator documentation.
+
+## Verification and release policy
+The CI matrix retains Ubuntu, Windows and macOS with Python 3.11/3.13; Python 3.12 is used for packaging and benchmark. Branch-only push duplicates are removed in favor of PR validation and main-branch verification; all platform coverage remains. Installer smoke runs on Python 3.11 for every OS. Qualification artifacts contain actual timing data, environment and a synthetic case result. The live workflow is explicitly dispatched, independently of deterministic tests. OpenAlex currently documents bearer-token and query-parameter authentication: https://help.openalex.org/api/authentication/ ; the existing bearer header is retained to avoid exposing the key in URLs.
+
+Migration upgrade is one transaction under a writer lock. Downgrade is not supported; keep a pre-upgrade SQLite backup. The recovery command checks schema signatures, relational/content audit and FTS5 index consistency on a private copy. Publication uses a same-directory hard link; no overwrite fallback. This is not a guarantee of filesystem power-loss durability or resistance to malicious local writers. Restore may fail on databases with inconsistent legacy state; do not bypass the audit.
+
+Adversarial tests exercise live WAL backup, no overwrite, non-SQLite inputs, checksum mismatch, sidecars, wrong schema, tampered data, missing FTS entries, migration rollback, EPUB external paths/encryption, duplicate books, failed-file isolation, cross-project evidence and search provenance. Tests are generated, not verified until exact-revision CI reports success. Local repository clone was blocked by DNS in the execution environment, so no local end-to-end pass is asserted. An initial tree write was rejected for an incorrect tree identifier; the corrected identifier was used and no branch mutation occurred on failure.
+
+## Residual gates
+Live-provider fixture tests are not live service evidence. Real scholarly case assessment, accessibility audit by users/assistive technology, target Raspberry Pi or mini-PC performance, independent penetration testing, broader license support and independent scientific validity remain unverified. No tag or published release is authorized by passing CI alone. Verdict before exact-head CI: SYNTHESIS COMPLETE — verification incomplete.

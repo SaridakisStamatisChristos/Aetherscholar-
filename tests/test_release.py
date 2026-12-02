@@ -180,3 +180,29 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(main(["--db",str(path),"doctor"]),0)
         self.assertFalse(path.exists())
         self.assertTrue(json.loads(out.getvalue())["ok"])
+
+    def test_audit_rejects_cross_project_evidence_and_unlogged_screening(self):
+        with Store(":memory:") as s:
+            p=s.project("P","Question")
+            other=s.project("Q","Other question")
+            w=s.add_work(Work("manual","a","A"))
+            s.candidate(p,w)
+            d=s.add_document(w,"p","Evidence")
+            c=s.claim(other,"Claim")
+            s.db.execute("INSERT INTO evidence(claim_id,document_id,start,end,quote,stance,note) VALUES(?,?,?,?,?,?,?)",
+                (c,d,0,8,"Evidence","supports",""))
+            s.db.execute("UPDATE candidates SET status='include' WHERE project_id=?",(p,))
+            s.db.commit()
+            errors=s.audit()["failures"]
+            self.assertTrue(any(x.startswith("evidence-scope:") for x in errors))
+            self.assertTrue(any(x.startswith("screening-history:") for x in errors))
+
+    def test_audit_rejects_search_snapshot_mismatch(self):
+        with Store(":memory:") as s:
+            a=Work("manual","a","A")
+            b=Work("manual","b","B")
+            search=s.record_search(None,"manual","query",2,[(a,{}),(b,{})])
+            snapshot=s.rows("SELECT snapshot_id FROM search_results WHERE search_id=? ORDER BY rank",(search,))[1]["snapshot_id"]
+            s.db.execute("UPDATE search_results SET snapshot_id=? WHERE search_id=? AND rank=1",(snapshot,search))
+            s.db.commit()
+            self.assertTrue(any(x.startswith("search-provenance:") for x in s.audit()["failures"]))
