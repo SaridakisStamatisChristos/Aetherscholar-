@@ -1,6 +1,6 @@
 # AetherScholar
 
-**Local-first scientific research and evidence workspace.** v0.1 development candidate.
+**Local-first scientific research and evidence workspace.** v0.2 development candidate.
 
 AetherScholar separates literature discovery, identity, source text, evidence, and human scholarly judgment. It runs on ordinary CPU hardware; no mandatory API key, model or cloud database.
 
@@ -56,3 +56,14 @@ python -m unittest discover -s tests -v
 ```
 
 See [architecture and contracts](docs/ARCHITECTURE.md) and [release roadmap](docs/ROADMAP.md). This is a development candidate, not independently certified or a complete automated systematic-review product. Database hashes detect accidental changes; they do not prove source authenticity. Do not upload research exports containing confidential or copyrighted source text without authorization.
+
+## Literature expansion (v0.2)
+
+```sh
+python -m aetherscholar discover-pages "cancer immunotherapy" --provider europepmc --project 1 --pages 3 --page-size 20
+python -m aetherscholar graph --project 1
+python -m aetherscholar acquire WORK_ID PMC123456
+python -m aetherscholar search-text "immune response" --project 1
+```
+
+Replace WORK_ID and PMCID with identifiers from a matching Europe PMC open-access discovery result. Only explicit CC-BY-4.0/CC0 JATS with matching identity is accepted; unsupported XML and licenses are rejected. The database migrates from schema 1 to 2 on open; back up the database before upgrading. Existing JSON exports remain schema 1 with additive extension fields. See [Campaign G](docs/CAMPAIGN_G.md) for limitations.

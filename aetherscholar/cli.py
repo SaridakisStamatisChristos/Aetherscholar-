@@ -11,6 +11,8 @@ from .providers import discover
 from .exports import import_works,read_document,bibtex,ris
 from .assistant import suggest,evidence_packet
 from .dashboard import serve
+from .literature import paged_discover,citation_graph
+from .fulltext import acquire,search_documents
 
 def parser():
     p=argparse.ArgumentParser(prog="aetherscholar",description="Local scholarly research and evidence workspace")
@@ -21,6 +23,10 @@ def parser():
     a=sub.add_parser("add"); a.add_argument("external_id"); a.add_argument("title"); a.add_argument("--doi",default=""); a.add_argument("--arxiv",default=""); a.add_argument("--author",action="append",default=[]); a.add_argument("--year",type=int); a.add_argument("--abstract",default="")
     a=sub.add_parser("import"); a.add_argument("file"); a.add_argument("--project",type=int)
     a=sub.add_parser("discover"); a.add_argument("query"); a.add_argument("--provider",action="append",choices=["crossref","arxiv","openalex"]); a.add_argument("--limit",type=int,default=20); a.add_argument("--project",type=int)
+    a=sub.add_parser("discover-pages"); a.add_argument("query"); a.add_argument("--provider",action="append",choices=["crossref","arxiv","openalex","europepmc"]); a.add_argument("--page-size",type=int,default=20); a.add_argument("--pages",type=int,default=3); a.add_argument("--project",type=int)
+    a=sub.add_parser("acquire"); a.add_argument("work"); a.add_argument("pmcid")
+    a=sub.add_parser("search-text"); a.add_argument("query"); a.add_argument("--limit",type=int,default=20); a.add_argument("--project",type=int)
+    a=sub.add_parser("graph"); a.add_argument("--project",type=int)
     a=sub.add_parser("search"); a.add_argument("query",nargs="?",default=""); a.add_argument("--limit",type=int,default=50)
     a=sub.add_parser("candidate"); a.add_argument("project",type=int); a.add_argument("work")
     a=sub.add_parser("screen"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("status",choices=["pending","include","exclude"]); a.add_argument("reason")
@@ -48,6 +54,10 @@ def run(s,a):
     if c=="add": return {"work_id":s.add_work(Work("manual",a.external_id,a.title,a.author,a.year,a.doi,a.arxiv,a.abstract))}
     if c=="import": return {"work_ids":import_works(s,a.file,a.project)}
     if c=="discover": return discover(s,a.query,a.provider or ["crossref"],a.limit,a.project)
+    if c=="discover-pages": return paged_discover(s,a.query,a.provider or ["crossref"],a.page_size,a.pages,a.project)
+    if c=="acquire": return acquire(s,a.work,a.pmcid)
+    if c=="search-text": return search_documents(s,a.query,a.limit,a.project)
+    if c=="graph": return citation_graph(s,a.project)
     if c=="search": return s.search(a.query,a.limit)
     if c=="candidate": s.candidate(a.project,a.work); return {"assigned":True}
     if c=="screen": s.screen(a.project,a.work,a.status,a.reason); return {"screened":True}
@@ -87,9 +97,9 @@ def main(argv=None):
             value=run(s,a)
         output(value)
         if a.command=="audit" and not value["ok"]: return 1
-        if a.command=="discover" and any(v["status"]!="ok" for v in value): return 1
+        if a.command in {"discover","discover-pages"} and any(v["status"]!="ok" for v in value): return 1
         return 0
-    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError) as exc:
+    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,SyntaxError) as exc:
         print(f"Error: {exc}",file=sys.stderr)
         return 1
     except KeyboardInterrupt:
