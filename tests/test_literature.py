@@ -106,7 +106,7 @@ class LiteratureTests(unittest.TestCase):
                 old.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)",("d","old","page","migration searchable","hash","now"))
             old.close()
             with Store(path) as s:
-                self.assertEqual(s.db.execute("PRAGMA user_version").fetchone()[0],2)
+                self.assertEqual(s.db.execute("PRAGMA user_version").fetchone()[0],3)
                 self.assertEqual(search_documents(s,"searchable")[0]["id"],"d")
             with Store(path) as s:
                 self.assertEqual(len(search_documents(s,"migration")),1)

@@ -13,6 +13,8 @@ from .assistant import suggest,evidence_packet
 from .dashboard import serve
 from .literature import paged_discover,citation_graph
 from .fulltext import acquire,search_documents
+from . import review
+from .studio import serve_studio
 
 def parser():
     p=argparse.ArgumentParser(prog="aetherscholar",description="Local scholarly research and evidence workspace")
@@ -40,6 +42,14 @@ def parser():
     a=sub.add_parser("export"); a.add_argument("project",type=int); a.add_argument("file"); a.add_argument("--format",choices=["json","bibtex","ris"],default="json")
     a=sub.add_parser("packet"); a.add_argument("project",type=int)
     a=sub.add_parser("suggest"); a.add_argument("project",type=int); a.add_argument("--model",required=True)
+    a=sub.add_parser("reviewer"); a.add_argument("project",type=int); a.add_argument("name")
+    a=sub.add_parser("vote"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("reviewer"); a.add_argument("stage",choices=["abstract","fulltext"]); a.add_argument("decision",choices=["include","exclude","uncertain"]); a.add_argument("reason")
+    a=sub.add_parser("adjudicate"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("stage",choices=["abstract","fulltext"]); a.add_argument("decision",choices=["include","exclude"]); a.add_argument("adjudicator"); a.add_argument("reason")
+    a=sub.add_parser("flow"); a.add_argument("project",type=int)
+    a=sub.add_parser("field"); a.add_argument("project",type=int); a.add_argument("name"); a.add_argument("description")
+    a=sub.add_parser("extract"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("field"); a.add_argument("value"); a.add_argument("document"); a.add_argument("start",type=int); a.add_argument("end",type=int)
+    a=sub.add_parser("bias"); a.add_argument("project",type=int); a.add_argument("work"); a.add_argument("domain"); a.add_argument("judgment",choices=["low","some concerns","high","unclear"]); a.add_argument("rationale")
+    a=sub.add_parser("studio"); a.add_argument("--port",type=int,default=8765)
     sub.add_parser("audit")
     a=sub.add_parser("serve"); a.add_argument("--port",type=int,default=8765)
     return p
@@ -73,6 +83,13 @@ def run(s,a):
             raise ValueError("Quote must match exactly once; use explicit offsets for repeated text")
         return {"evidence_id":s.link(a.claim,a.document,start,start+len(a.quote),a.stance,a.note)}
     if c=="report": return s.report(a.project)
+    if c=="reviewer": return {"reviewer":review.register(s,a.project,a.name)}
+    if c=="vote": return {"vote_id":review.vote(s,a.project,a.work,a.reviewer,a.stage,a.decision,a.reason)}
+    if c=="adjudicate": return {"adjudication_id":review.adjudicate(s,a.project,a.work,a.stage,a.decision,a.adjudicator,a.reason)}
+    if c=="flow": return review.flow(s,a.project)
+    if c=="field": review.define_field(s,a.project,a.name,a.description); return {"defined":True}
+    if c=="extract": return {"extraction_id":review.extract(s,a.project,a.work,a.field,a.value,a.document,a.start,a.end)}
+    if c=="bias": return {"bias_id":review.assess_bias(s,a.project,a.work,a.domain,a.judgment,a.rationale)}
     if c=="audit": return s.audit()
     if c=="packet": return evidence_packet(s,a.project)
     if c=="suggest": return suggest(s,a.project,a.model)
@@ -90,6 +107,9 @@ def run(s,a):
 def main(argv=None):
     a=parser().parse_args(argv)
     try:
+        if a.command=="studio":
+            serve_studio(a.db,a.port)
+            return 0
         if a.command=="serve":
             serve(a.db,a.port)
             return 0

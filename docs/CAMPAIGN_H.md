@@ -1,0 +1,11 @@
+# Campaign H — interactive research studio
+
+Run `python -m aetherscholar studio` and open http://127.0.0.1:8765. The previous read-only `serve` command remains available. The studio supports projects, local library assignment, manual metadata, explicit provider discovery, candidate queues, legacy screening, reviewer votes, adjudication, text paste, licensed acquisition, exact quotation evidence, extraction field definitions and entries, custom bias judgments, full-text search, flow counts and JSON export.
+
+Single-user, local-first workspace. Reviewers are **self-reported labels**, not authenticated independent people. Two different labels must vote and a third label adjudicates. Both abstract and full-text stages require explicit adjudication; a changed vote invalidates that stage's prior adjudication, and a new abstract adjudication invalidates downstream full-text votes. Legacy direct screening remains available only before structured review starts.
+
+The browser is loopback-only, server-rendered, and dependency-free. Writes require POST, an unpredictable per-process form token, an exact same-origin header, and strict form size and action allowlists. No arbitrary filesystem or network endpoints. Discovery explicitly contacts selected providers; imported text is not sent to providers. Use a trusted local machine: the studio is not a multi-user security boundary. CLI remains available for file/PDF import, advanced pagination and bibliographies.
+
+Structured extraction stores a human-entered interpretation and exact source span separately; it does not establish semantic entailment. Bias domains are user-defined and judgments are not a validated risk-of-bias instrument. Flow metrics count retrieved records, unique work IDs, additional candidates and stage outcomes; they are PRISMA-oriented, not certified PRISMA compliance or unique-study counts.
+
+Schema v3 adds tables without replacing the existing core. Previous projects remain readable and legacy decisions remain identifiable. Export includes review history and flow counts. Live multi-person review, authenticated users, inter-rater statistics, validated domain instruments, advanced analysis notebooks, complete browser accessibility and usability evaluation remain future work.
