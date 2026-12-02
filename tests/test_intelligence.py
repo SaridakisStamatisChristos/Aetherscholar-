@@ -128,3 +128,21 @@ class IntelligenceTests(unittest.TestCase):
         self.assertIn("mixed annotated evidence",text)
         self.assertIn("Immune response did not improve.",text)
         self.assertIn("Retrieve included source passages",text)
+
+    def test_forged_bundle_status_rejected_even_with_recomputed_hash(self):
+        bundle=research_run(self.s,self.p,"writer",transport=lambda *a:self.valid())
+        bundle["status"]="verified truth"
+        bundle["bundle_sha256"]=digest(canonical({k:v for k,v in bundle.items() if k!="bundle_sha256"}))
+        with self.assertRaises(ValueError): i.audit_bundle(self.s,self.p,bundle)
+
+    def test_missing_critic_rejected_even_with_recomputed_hash(self):
+        bundle=research_run(self.s,self.p,"writer","critic",transport=lambda n,m:self.valid() if n=="writer" else {"issues":[]})
+        bundle["critic"]=None
+        bundle["bundle_sha256"]=digest(canonical({k:v for k,v in bundle.items() if k!="bundle_sha256"}))
+        with self.assertRaises(ValueError): i.audit_bundle(self.s,self.p,bundle)
+
+    def test_model_dependency_failure_does_not_change_data(self):
+        before=self.s.export(self.p)
+        def unavailable(*a): raise OSError("Local model unavailable")
+        with self.assertRaises(OSError): research_run(self.s,self.p,"writer",transport=unavailable)
+        self.assertEqual(self.s.export(self.p),before)

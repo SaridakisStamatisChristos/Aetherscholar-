@@ -2,7 +2,7 @@
 from __future__ import annotations
 import re
 import json
-from collections import Counter
+from contextlib import contextmanager
 from .model import canonical,digest
 
 STOP=frozenset("a an and are as at be by for from how in is it of on or that the to was were what when where which who why with does do did can could should would".split())
@@ -37,7 +37,21 @@ def plan(store,project):
 def checked(store):
     if not store.audit()["ok"]: raise ValueError("Integrity audit failed")
 
+@contextmanager
+def read_snapshot(store):
+    """Keep audit and reads on one SQLite snapshot, without holding it during model calls."""
+    owned=not store.db.in_transaction
+    if owned: store.db.execute("BEGIN")
+    try:
+        yield
+    finally:
+        if owned: store.db.rollback()
+
 def retrieve(store,project,query,limit=12,scope="include"):
+    with read_snapshot(store):
+        return _retrieve(store,project,query,limit,scope)
+
+def _retrieve(store,project,query,limit,scope):
     """Fuse document BM25 and title/abstract rank, rerank exact Unicode passages."""
     if type(limit) is not int or not 1<=limit<=50 or scope not in {"include","pending","all"}:
         raise ValueError("Invalid retrieval scope or limit")
@@ -61,11 +75,10 @@ def retrieve(store,project,query,limit=12,scope="include"):
     # document; explicitly disclose truncation instead of implying exhaustive recall.
     truncated=0
     for hit in doc_hits:
-        d=store.one("""SELECT d.id,d.work_id,d.locator,d.sha256,substr(d.content,1,200000) AS content,
-            length(d.content) AS size,w.title,w.doi,c.status FROM documents d JOIN works w ON w.id=d.work_id
+        d=store.one("""SELECT d.id,d.work_id,d.locator,d.sha256,d.content,w.title,w.doi,c.status FROM documents d JOIN works w ON w.id=d.work_id
             JOIN candidates c ON c.work_id=d.work_id AND c.project_id=? WHERE d.id=?""",(project,hit["id"]))
-        truncated+=int(d["size"]>len(d["content"]))
-        text=d["content"]
+        truncated+=int(len(d["content"])>200000)
+        text=d["content"][:200000]
         spans=[]
         # Overlap windows to avoid losing boundary-spanning phrases.
         for start in range(0,len(text),600):
@@ -88,6 +101,10 @@ def retrieve(store,project,query,limit=12,scope="include"):
 
 def evidence_context(store,project):
     """Return canonical claim-scoped eligible evidence, including opposing stances."""
+    with read_snapshot(store):
+        return _evidence_context(store,project)
+
+def _evidence_context(store,project):
     checked(store)
     report=store.report(project)
     claims=[]
@@ -159,13 +176,23 @@ def validate_critique(value,draft):
 def audit_bundle(store,project,bundle):
     """Validate saved draft against exact current eligible context; never approve truth."""
     current=evidence_context(store,project)
-    if not isinstance(bundle,dict) or bundle.get("schema")!=1 or bundle.get("project_id")!=project:
+    keys={"schema","project_id","context_sha256","context","draft_model","critic_model","draft","critic","status","prompt_version","draft_prompt_sha256","critic_prompt_sha256","bundle_sha256"}
+    if not isinstance(bundle,dict) or set(bundle)!=keys or type(bundle["schema"]) is not int or bundle["schema"]!=1 or type(bundle["project_id"]) is not int or bundle["project_id"]!=project:
         raise ValueError("Invalid bundle schema or project")
-    if bundle.get("context_sha256")!=digest(canonical(current)):
+    from .orchestration import DRAFT_PROMPT,CRITIC_PROMPT,model_name
+    model_name(bundle["draft_model"])
+    if bundle["critic_model"] is not None: model_name(bundle["critic_model"])
+    if type(bundle["prompt_version"]) is not int or bundle["prompt_version"]!=1 or bundle["draft_prompt_sha256"]!=digest(DRAFT_PROMPT) or bundle["critic_prompt_sha256"]!=digest(CRITIC_PROMPT):
+        raise ValueError("Unknown prompt contract")
+    if bundle["status"]!="unverified model draft; human review required":
+        raise ValueError("Invalid draft status")
+    if bundle["context_sha256"]!=digest(canonical(current)) or canonical(bundle["context"])!=canonical(current):
         raise ValueError("Stale or mismatched evidence context")
     draft=validate_draft(bundle["draft"],current)
-    if bundle.get("critic") is not None:
+    if bundle["critic_model"] is not None and draft["items"]:
         validate_critique(bundle["critic"],draft)
+    elif bundle["critic"] is not None:
+        raise ValueError("Unexpected critique")
     if bundle.get("bundle_sha256")!=digest(canonical({k:v for k,v in bundle.items() if k!="bundle_sha256"})):
         raise ValueError("Bundle digest mismatch")
     return {"ok":True,"status":"citation structure and current context verified; semantic validity unverified",

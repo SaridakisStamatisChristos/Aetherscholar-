@@ -23,3 +23,8 @@ Synthesis enumerates every current included claim-linked source, distinguishes c
 
 ## Applicability
 Distributed services, account auth, deployment, secret changes and new migrations: N/A for this local read-only extension. Loopback transport, data scope, resource bounds, malformed outputs and stale decisions are applicable. CI verifies fixture behavior across supported platforms; live model quality, real-world retrieval evaluation, and security certification are not asserted.
+
+## Evidence closure and adversarial checkpoint
+Model bundles embed the exact evidence context and prompt fingerprints; they may contain sensitive or copyrighted source text and must remain local unless authorized. A valid hash is not a signature. Draft and critique shape, scope, status, and current context are revalidated. SQLite read snapshots bind audit and retrieval/context reads; they are released before model calls. The retrieval shortlist is bounded, but the inherited whole-library audit can be expensive on large libraries. Model calls are sequential and use socket timeouts, not a guaranteed wall-clock deadline. No performance claim is made.
+
+Tests exercise empty context, Unicode spans, project and screening boundaries, duplicate/cross-claim IDs, omission of opposing evidence, forged status, missing critique, dependency failure, tampering and stale context. These tests are fixtures; actual model judgment and scientific entailment are not verified. Release verdict remains SYNTHESIS COMPLETE — verification incomplete until exact-revision CI is observed.

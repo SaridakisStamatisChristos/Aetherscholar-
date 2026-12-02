@@ -47,7 +47,7 @@ def research_run(store,project,draft_model,critic_model=None,transport=ollama):
     if critic_model is not None and draft["items"]:
         critique=validate_critique(transport(critic_model,message(CRITIC_PROMPT,{"context":context,"draft":draft})),draft)
     bundle={"schema":1,"project_id":project,"context_sha256":digest(canonical(context)),
-        "draft_model":draft_model,"critic_model":critic_model,"draft":draft,"critic":critique,
+        "context":context,"draft_model":draft_model,"critic_model":critic_model,"draft":draft,"critic":critique,
         "status":"unverified model draft; human review required","prompt_version":1,
         "draft_prompt_sha256":digest(DRAFT_PROMPT),"critic_prompt_sha256":digest(CRITIC_PROMPT)}
     bundle["bundle_sha256"]=digest(canonical(bundle))
