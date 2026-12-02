@@ -17,6 +17,7 @@ from . import review
 from .studio import serve_studio
 from . import intelligence
 from .orchestration import research_run
+from . import recovery,corpus,qualification
 
 def parser():
     p=argparse.ArgumentParser(prog="aetherscholar",description="Local scholarly research and evidence workspace")
@@ -57,6 +58,13 @@ def parser():
     a=sub.add_parser("synthesize"); a.add_argument("project",type=int)
     a=sub.add_parser("research-run"); a.add_argument("project",type=int); a.add_argument("--model",required=True); a.add_argument("--critic"); a.add_argument("--output")
     a=sub.add_parser("validate-draft"); a.add_argument("project",type=int); a.add_argument("file")
+    a=sub.add_parser("backup"); a.add_argument("destination")
+    a=sub.add_parser("restore"); a.add_argument("source"); a.add_argument("destination"); a.add_argument("--sha256")
+    a=sub.add_parser("ingest-directory"); a.add_argument("directory"); a.add_argument("--project",type=int); a.add_argument("--max-files",type=int,default=10000)
+    sub.add_parser("doctor")
+    sub.add_parser("case-study")
+    a=sub.add_parser("benchmark"); a.add_argument("--works",type=int,default=10000); a.add_argument("--queries",type=int,default=7)
+    a=sub.add_parser("live-smoke"); a.add_argument("--provider",action="append",choices=["crossref","arxiv","openalex","europepmc"])
     sub.add_parser("audit")
     a=sub.add_parser("serve"); a.add_argument("--port",type=int,default=8765)
     return p
@@ -109,6 +117,7 @@ def run(s,a):
         with Path(a.file).open("rb") as f: data=f.read(4_000_001)
         if len(data)>4_000_000: raise ValueError("Bundle too large")
         return intelligence.audit_bundle(s,a.project,json.loads(data))
+    if c=="ingest-directory": return corpus.ingest(s,a.directory,a.project,a.max_files)
     if c=="audit": return s.audit()
     if c=="packet": return evidence_packet(s,a.project)
     if c=="suggest": return suggest(s,a.project,a.model)
@@ -126,6 +135,16 @@ def run(s,a):
 def main(argv=None):
     a=parser().parse_args(argv)
     try:
+        # Diagnostics and recovery never create or migrate the default database.
+        if a.command in {"backup","restore","doctor","benchmark","case-study","live-smoke"}:
+            if a.command=="backup": value=recovery.backup(a.db,a.destination)
+            elif a.command=="restore": value=recovery.restore(a.source,a.destination,a.sha256)
+            elif a.command=="doctor": value=qualification.doctor()
+            elif a.command=="benchmark": value=qualification.benchmark(a.works,a.queries)
+            elif a.command=="case-study": value=qualification.case_study()
+            else: value=qualification.live_smoke(a.provider)
+            output(value)
+            return 0 if value.get("ok",True) else 1
         if a.command=="studio":
             serve_studio(a.db,a.port)
             return 0
@@ -136,9 +155,10 @@ def main(argv=None):
             value=run(s,a)
         output(value)
         if a.command=="audit" and not value["ok"]: return 1
+        if a.command=="ingest-directory" and value["failed"]: return 1
         if a.command in {"discover","discover-pages"} and any(v["status"]!="ok" for v in value): return 1
         return 0
-    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,SyntaxError) as exc:
+    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,SyntaxError,AssertionError) as exc:
         print(f"Error: {exc}",file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -10,3 +10,4 @@ build/
 *.egg-info/
 .env
 outputs/
+.package-venv/\nbenchmark.json\ncase-study.json\nlive-providers.json\n

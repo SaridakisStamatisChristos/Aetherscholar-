@@ -28,3 +28,6 @@ Editable local studio, reviewer labels, adjudication with dependency invalidatio
 
 ## Campaign I checkpoint
 Deterministic planner, bounded lexical rank fusion, exact-span retrieval, claim evidence dossier, annotated contradiction classification, structurally validated model draft/critique bundles and freshness checks implemented. Browser intelligence view and CLI integrated. Live model quality, retrieval benchmarks, semantic entailment and independent scholarly validation remain unverified.
+
+## Campaign J checkpoint
+Non-destructive schema-v3 backup/restore, atomic migrations, bounded EPUB and directory ingestion, diagnostics, cross-platform installation, synthetic review and 10,000-document qualification workload, wheel artifact, explicit live-provider smoke, expanded integrity checks. See CAMPAIGN_J.md for the requirement ledger. Pending external evidence is not promoted to PASS. Native PubMed adapter, manual identity reconciliation, authenticated collaboration, validated bias tools, remote models, notebooks, independent scientific quality and target-hardware benchmark are post-candidate work, not silently delivered in v1.0.

@@ -1,6 +1,7 @@
 name: AetherScholar CI
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -15,6 +16,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,13 +28,38 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: CLI smoke
         run: python -m aetherscholar --help
+      - name: Linux/macOS installer smoke
+        if: matrix.python == '3.11' && runner.os != 'Windows'
+        run: sh install.sh
+      - name: Windows installer smoke
+        if: matrix.python == '3.11' && runner.os == 'Windows'
+        shell: pwsh
+        run: ./install.ps1
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install .
-      - run: aetherscholar --help
-      - run: python -m pip check
+      - run: python -m pip wheel . --no-deps --wheel-dir dist
+      - run: python -m venv .package-venv
+      - run: .package-venv/bin/python -m pip install dist/*.whl
+      - name: Installed wheel smoke outside source tree
+        run: |
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/.package-venv/bin/aetherscholar" --help
+          "$GITHUB_WORKSPACE/.package-venv/bin/aetherscholar" doctor
+          "$GITHUB_WORKSPACE/.package-venv/bin/python" -m pip check
+      - name: Synthetic review case and recovery
+        run: .package-venv/bin/aetherscholar case-study > case-study.json
+      - name: 10,000-document measured qualification
+        run: .package-venv/bin/aetherscholar benchmark --works 10000 --queries 7 > benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-qualification
+          path: |
+            dist/*.whl
+            case-study.json
+            benchmark.json
