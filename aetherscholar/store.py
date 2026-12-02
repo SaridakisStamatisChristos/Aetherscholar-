@@ -77,6 +77,35 @@ CREATE TRIGGER IF NOT EXISTS works_ad AFTER DELETE ON works BEGIN
 END;
 """
 
+MIGRATION_2 = """
+CREATE TABLE search_pages(
+ search_id INTEGER PRIMARY KEY REFERENCES searches(id), page INTEGER NOT NULL CHECK(page>=1),
+ cursor TEXT NOT NULL
+);
+CREATE TABLE acquisitions(
+ id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id), pmcid TEXT NOT NULL,
+ source_uri TEXT NOT NULL, license_url TEXT NOT NULL, sha256 TEXT NOT NULL,
+ raw_xml BLOB NOT NULL, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), acquired_at TEXT NOT NULL
+);
+CREATE TABLE acquisition_documents(
+ acquisition_id TEXT REFERENCES acquisitions(id), document_id TEXT REFERENCES documents(id),
+ PRIMARY KEY(acquisition_id,document_id)
+);
+CREATE VIRTUAL TABLE document_fts USING fts5(content,content='documents',content_rowid='rowid');
+CREATE TRIGGER documents_ai AFTER INSERT ON documents BEGIN
+ INSERT INTO document_fts(rowid,content) VALUES(new.rowid,new.content);
+END;
+CREATE TRIGGER documents_au AFTER UPDATE ON documents BEGIN
+ INSERT INTO document_fts(document_fts,rowid,content) VALUES('delete',old.rowid,old.content);
+ INSERT INTO document_fts(rowid,content) VALUES(new.rowid,new.content);
+END;
+CREATE TRIGGER documents_ad AFTER DELETE ON documents BEGIN
+ INSERT INTO document_fts(document_fts,rowid,content) VALUES('delete',old.rowid,old.content);
+END;
+INSERT INTO document_fts(document_fts) VALUES('rebuild');
+INSERT INTO search_pages SELECT id,1,'' FROM searches;
+"""
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -87,11 +116,13 @@ class Store:
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise ValueError("Unsupported database schema version")
             self.db.execute("PRAGMA journal_mode=WAL")
             if version == 0:
                 self.db.executescript("BEGIN;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
+            if version < 2:
+                self.db.executescript("BEGIN;\n" + MIGRATION_2 + "\nPRAGMA user_version=2;\nCOMMIT;")
         except Exception:
             self.db.close()
             raise
@@ -155,11 +186,12 @@ class Store:
         with self.db:
             self._candidate(project,work)
 
-    def record_search(self, project, provider, query, requested, results=None, error=None):
+    def record_search(self, project, provider, query, requested, results=None, error=None, page=1, cursor=''):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             run = self.db.execute("INSERT INTO searches(project_id,provider,query,requested,status,detail,at) VALUES(?,?,?,?,?,?,?)",
                 (project,provider,query,requested,"failed" if error is not None else "ok",error or "",now())).lastrowid
+            self.db.execute('INSERT INTO search_pages VALUES(?,?,?)',(run,page,cursor))
             for rank,(work,raw) in enumerate(results or [],1):
                 work_id,snap = self._upsert(work,raw)
                 self.db.execute("INSERT INTO search_results VALUES(?,?,?,?)", (run,work_id,snap,rank))
@@ -244,7 +276,7 @@ class Store:
             c["assessment"] = "human review required" if c["eligible_support"] else "no included supporting evidence"
         return {"project":p,"counts":counts,"candidates":candidates,"claims":claims,
                 "screening_history":self.rows("SELECT * FROM screening_events WHERE project_id=? ORDER BY id",(project,)),
-                "searches":self.rows("SELECT * FROM searches WHERE project_id=? ORDER BY id",(project,))}
+                "searches":self.rows("SELECT s.*,p.page,p.cursor FROM searches s JOIN search_pages p ON p.search_id=s.id WHERE project_id=? ORDER BY s.id",(project,))}
 
     def audit(self):
         failures = []
@@ -258,6 +290,24 @@ class Store:
         for s in self.rows("SELECT * FROM snapshots"):
             if digest(canonical([s["work_id"],s["provider"],s["payload"]])) != s["id"]:
                 failures.append("snapshot:"+s["id"])
+        import hashlib
+        from .fulltext import extract_jats
+        from .literature import BASE
+        for a in self.rows("SELECT a.*,w.doi,s.work_id AS snapshot_work,s.provider,s.payload FROM acquisitions a JOIN works w ON w.id=a.work_id JOIN snapshots s ON s.id=a.snapshot_id"):
+            try:
+                raw=a["raw_xml"]
+                sha=hashlib.sha256(raw).hexdigest()
+                url,_,docs=extract_jats(raw,a["pmcid"],a["doi"])
+                snapshot=json.loads(a["payload"])["raw"]
+                if sha!=a["sha256"] or digest(canonical([a["work_id"],a["pmcid"],sha,url]))!=a["id"] or url!=a["license_url"] or a["source_uri"]!=BASE+"/"+a["pmcid"]+"/fullTextXML":
+                    raise ValueError("Invalid acquisition identity")
+                if a["snapshot_work"]!=a["work_id"] or a["provider"]!="europepmc" or snapshot.get("pmcid")!=a["pmcid"] or snapshot.get("isOpenAccess")!="Y":
+                    raise ValueError("Invalid acquisition provenance")
+                expected={digest(canonical([a["work_id"],locator,digest(content)])) for locator,content in docs}
+                actual={d["document_id"] for d in self.rows("SELECT document_id FROM acquisition_documents WHERE acquisition_id=?",(a["id"],))}
+                if expected!=actual: raise ValueError("Missing or unexpected extracted documents")
+            except (ValueError,TypeError,KeyError,AttributeError,SyntaxError):
+                failures.append("acquisition:"+a["id"])
         failures += ["foreign key:"+str(tuple(row)) for row in self.db.execute("PRAGMA foreign_key_check")]
         integrity = self.db.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
@@ -266,7 +316,12 @@ class Store:
 
     def export(self, project):
         report = self.report(project)
-        return {"schema":1,"report":report,
+        import base64
+        acquisitions=self.rows("SELECT a.* FROM acquisitions a JOIN candidates c ON c.work_id=a.work_id WHERE c.project_id=? ORDER BY a.id",(project,))
+        for a in acquisitions:
+            a["raw_xml_base64"]=base64.b64encode(a.pop("raw_xml")).decode("ascii")
+        return {"schema":1,"extension_schema":2,"report":report,"acquisitions":acquisitions,
+                "acquisition_documents":self.rows("SELECT d.* FROM acquisition_documents d JOIN acquisitions a ON a.id=d.acquisition_id JOIN candidates c ON c.work_id=a.work_id WHERE c.project_id=? ORDER BY d.acquisition_id,d.document_id",(project,)),
                 "works":self.rows("SELECT w.* FROM works w JOIN candidates c ON w.id=c.work_id WHERE c.project_id=? ORDER BY w.id",(project,)),
                 "aliases":self.rows("SELECT a.* FROM aliases a JOIN candidates c ON a.work_id=c.work_id WHERE c.project_id=? ORDER BY a.alias",(project,)),
                 "snapshots":self.rows("SELECT s.* FROM snapshots s JOIN candidates c ON s.work_id=c.work_id WHERE c.project_id=? ORDER BY s.id",(project,)),
