@@ -1,3 +1,58 @@
 # AetherScholar
 
-Local-first scholarly research and evidence workspace. Initial repository bootstrap; implementation is developed on a reviewable branch.
+**Local-first scientific research and evidence workspace.** v0.1 development candidate.
+
+AetherScholar separates literature discovery, identity, source text, evidence, and human scholarly judgment. It runs on ordinary CPU hardware; no mandatory API key, model or cloud database.
+
+## Quick start (Windows / Linux / macOS)
+
+Requires Python 3.11+ with SQLite FTS5. Run from repository root without installing anything:
+
+```sh
+python -m aetherscholar init
+python -m aetherscholar project "My review" "What does the evidence show?" --criteria "Peer reviewed, relevant methodology"
+python -m aetherscholar import examples/works.json --project 1
+python -m aetherscholar search retrieval
+```
+
+The example records are deliberately synthetic, not real scholarly evidence. Copy the work ID returned by import/search, replace WORK_ID and DOC_ID below with actual output values.
+
+```sh
+python -m aetherscholar screen 1 WORK_ID include "Synthetic workflow demonstration"
+python -m aetherscholar document WORK_ID examples/evidence.txt
+python -m aetherscholar claim 1 "The synthetic retrieval demo found seven items."
+python -m aetherscholar quote 1 DOC_ID "The retrieval method found seven of ten items in the demonstration." supports
+python -m aetherscholar report 1
+python -m aetherscholar audit
+python -m aetherscholar export 1 review.json
+python -m aetherscholar export 1 review.bib --format bibtex
+python -m aetherscholar serve
+```
+
+Open http://127.0.0.1:8765 for the read-only library and project dashboard. All write operations are currently CLI commands. Use `--db path.sqlite` before the command to select another database.
+
+## Real literature discovery
+
+```sh
+python -m aetherscholar discover "retrieval augmented generation" --provider crossref --provider arxiv --provider openalex --project 1 --limit 20
+```
+
+Discovery is explicit, bounded to 100 results per provider per command, with search provenance and separate failure reporting. Set CROSSREF_MAILTO optionally for polite access; OPENALEX_API_KEY can be supplied as an environment variable subject to provider access limits. API credentials are not committed. Live metadata APIs may be unavailable or rate-limited. No automatic full-text download.
+
+Provider references: [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/), [arXiv API](https://info.arxiv.org/help/api/user-manual.html), [OpenAlex API](https://help.openalex.org/api/).
+
+## Optional components
+
+- PDF text import: `python -m pip install ".[pdf]"`. Extracts page-by-page, without OCR; check extraction against the original.
+- Local Ollama suggestion mode: run Ollama separately and install a model. Then `python -m aetherscholar suggest 1 --model YOUR_MODEL`. Only included exact evidence is passed to the loopback model. Suggestions are never saved as authoritative evidence. Review all statements; valid evidence IDs do not prove entailment.
+- `python -m aetherscholar packet 1` exports the bounded model input to stdout without calling a model.
+- Bibliography outputs include all project candidates (including excluded ones); screening status is preserved in JSON.
+- `python -m aetherscholar --help` lists the complete CLI.
+
+## Verification and release
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+See [architecture and contracts](docs/ARCHITECTURE.md) and [release roadmap](docs/ROADMAP.md). This is a development candidate, not independently certified or a complete automated systematic-review product. Database hashes detect accidental changes; they do not prove source authenticity. Do not upload research exports containing confidential or copyrighted source text without authorization.

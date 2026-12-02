@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aetherscholar"
+version = "0.1.0"
+description = "Local-first scholarly research and evidence workspace"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pypdf>=5,<7"]
+
+[project.scripts]
+aetherscholar = "aetherscholar.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aetherscholar*"]

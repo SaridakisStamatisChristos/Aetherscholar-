@@ -1,0 +1,21 @@
+# AetherScholar release roadmap
+
+## v0.1 core candidate
+- A: SQLite, stable work aliases, raw provider snapshots, transactional JSON import, FTS5.
+- B: Crossref, arXiv, OpenAlex search adapters and recorded run outcomes.
+- C: project screening, history, source document versions, exact evidence, integrity audit.
+- D: command line, JSON research package, BibTeX/RIS, optional PDF extraction.
+- E: read-only local dashboard, evidence packet and optional local Ollama suggestions.
+- F: deterministic fixture tests, adversarial cases, cross-platform CI.
+
+## v0.2 literature expansion
+Pagination and rate-budget scheduler, live-provider compatibility suite, additional adapters (PubMed, Europe PMC), open-access retrieval with rights/license provenance, citation graph, explicit alias conflict resolution, interoperable import/export and restoration.
+
+## v0.3 systematic research studio
+Editable browser interface, independent reviewers and conflict adjudication, deduplicated PRISMA flow with documented retrieval counts, structured extraction forms, risk-of-bias instruments, citation audit, and reproducible analysis notebooks.
+
+## v0.4 scholarly synthesis
+Provider-neutral optional local/remote models, retrieval across full documents, evidence-constrained draft generation, claim extraction and human approval, citation-to-claim evaluation, contradiction detection and reproducible report templates.
+
+## v1.0 acceptance
+Verified migrations and backup/restore, provider contracts and live smoke, full UI accessibility and security testing, large-corpus performance benchmark, reproducible systematic-review case study, independent human quality assessment. No release certification until gates are evidenced.

@@ -1,0 +1,10 @@
+[
+  {
+    "provider": "manual",
+    "external_id": "demo-1",
+    "title": "Synthetic example: evaluating a retrieval method",
+    "authors": ["Example Author"],
+    "year": 2026,
+    "abstract": "Synthetic metadata for demonstration only. Not a real publication."
+  }
+]

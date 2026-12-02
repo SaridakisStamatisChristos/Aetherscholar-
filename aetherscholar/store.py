@@ -1,0 +1,274 @@
+"""Transactional local library. Exact evidence is never inferred from metadata."""
+from __future__ import annotations
+import json
+import re
+import sqlite3
+from pathlib import Path
+from datetime import datetime, timezone
+from dataclasses import asdict
+from .model import Work, canonical, digest
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS works(
+ id TEXT PRIMARY KEY, title TEXT NOT NULL, authors TEXT NOT NULL,
+ year INTEGER, doi TEXT NOT NULL, arxiv TEXT NOT NULL, abstract TEXT NOT NULL,
+ venue TEXT NOT NULL, url TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS aliases(
+ alias TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id)
+);
+CREATE TABLE IF NOT EXISTS snapshots(
+ id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id),
+ provider TEXT NOT NULL, payload TEXT NOT NULL, retrieved_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects(
+ id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, question TEXT NOT NULL,
+ criteria TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS candidates(
+ project_id INTEGER REFERENCES projects(id), work_id TEXT REFERENCES works(id),
+ status TEXT NOT NULL CHECK(status IN ('pending','include','exclude')),
+ reason TEXT NOT NULL, PRIMARY KEY(project_id,work_id)
+);
+CREATE TABLE IF NOT EXISTS screening_events(
+ id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, work_id TEXT NOT NULL,
+ status TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
+ FOREIGN KEY(project_id,work_id) REFERENCES candidates(project_id,work_id)
+);
+CREATE TABLE IF NOT EXISTS documents(
+ id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id),
+ locator TEXT NOT NULL, content TEXT NOT NULL, sha256 TEXT NOT NULL,
+ added_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claims(
+ id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id),
+ statement TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evidence(
+ id INTEGER PRIMARY KEY, claim_id INTEGER NOT NULL REFERENCES claims(id),
+ document_id TEXT NOT NULL REFERENCES documents(id),
+ start INTEGER NOT NULL, end INTEGER NOT NULL, quote TEXT NOT NULL,
+ stance TEXT NOT NULL CHECK(stance IN ('supports','contradicts','context')),
+ note TEXT NOT NULL, UNIQUE(claim_id,document_id,start,end,stance),
+ CHECK(start >= 0 AND end > start)
+);
+CREATE TABLE IF NOT EXISTS searches(
+ id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id),
+ provider TEXT NOT NULL, query TEXT NOT NULL, requested INTEGER NOT NULL,
+ status TEXT NOT NULL, detail TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS search_results(
+ search_id INTEGER REFERENCES searches(id), work_id TEXT REFERENCES works(id),
+ snapshot_id TEXT NOT NULL REFERENCES snapshots(id), rank INTEGER NOT NULL,
+ PRIMARY KEY(search_id,rank)
+);
+CREATE INDEX IF NOT EXISTS evidence_claim ON evidence(claim_id);
+CREATE INDEX IF NOT EXISTS docs_work ON documents(work_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS work_fts USING fts5(title,abstract,authors,content='works',content_rowid='rowid');
+CREATE TRIGGER IF NOT EXISTS works_ai AFTER INSERT ON works BEGIN
+ INSERT INTO work_fts(rowid,title,abstract,authors) VALUES(new.rowid,new.title,new.abstract,new.authors);
+END;
+CREATE TRIGGER IF NOT EXISTS works_au AFTER UPDATE ON works BEGIN
+ INSERT INTO work_fts(work_fts,rowid,title,abstract,authors) VALUES('delete',old.rowid,old.title,old.abstract,old.authors);
+ INSERT INTO work_fts(rowid,title,abstract,authors) VALUES(new.rowid,new.title,new.abstract,new.authors);
+END;
+CREATE TRIGGER IF NOT EXISTS works_ad AFTER DELETE ON works BEGIN
+ INSERT INTO work_fts(work_fts,rowid,title,abstract,authors) VALUES('delete',old.rowid,old.title,old.abstract,old.authors);
+END;
+"""
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, timeout=15)
+        self.db.row_factory = sqlite3.Row
+        try:
+            self.db.execute("PRAGMA foreign_keys=ON")
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, 1):
+                raise ValueError("Unsupported database schema version")
+            self.db.execute("PRAGMA journal_mode=WAL")
+            if version == 0:
+                self.db.executescript("BEGIN;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
+        except Exception:
+            self.db.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.db.close()
+
+    def rows(self, sql, args=()):
+        return [dict(row) for row in self.db.execute(sql, args)]
+
+    def one(self, sql, args=()):
+        row = self.db.execute(sql, args).fetchone()
+        if row is None:
+            raise ValueError("Record not found")
+        return dict(row)
+
+    def _upsert(self, work, raw):
+        w = work.normalized()
+        aliases = w.aliases()
+        found = {row["work_id"] for a in aliases for row in self.rows("SELECT work_id FROM aliases WHERE alias=?", (a,))}
+        if len(found) > 1:
+            raise ValueError("Identity conflict: aliases resolve to distinct works; manual reconciliation required")
+        work_id = next(iter(found)) if found else digest(aliases[0])[:24]
+        if found:
+            old = self.one("SELECT * FROM works WHERE id=?", (work_id,))
+            if (old["doi"] and w.doi and old["doi"] != w.doi) or (old["arxiv"] and w.arxiv and old["arxiv"] != w.arxiv):
+                raise ValueError("Conflicting canonical identifiers")
+            self.db.execute("""UPDATE works SET authors=?,year=?,doi=?,arxiv=?,abstract=?,venue=?,url=? WHERE id=?""",
+                (old["authors"] if json.loads(old["authors"]) else canonical(w.authors), old["year"] or w.year,
+                 old["doi"] or w.doi, old["arxiv"] or w.arxiv, old["abstract"] or w.abstract,
+                 old["venue"] or w.venue, old["url"] or w.url, work_id))
+        else:
+            self.db.execute("INSERT INTO works VALUES(?,?,?,?,?,?,?,?,?)",
+                (work_id,w.title,canonical(w.authors),w.year,w.doi,w.arxiv,w.abstract,w.venue,w.url))
+        for alias in aliases:
+            self.db.execute("INSERT OR IGNORE INTO aliases VALUES(?,?)", (alias, work_id))
+        payload = canonical({"normalized":asdict(w),"raw":raw})
+        snap = digest(canonical([work_id,w.provider,payload]))
+        self.db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)", (snap,work_id,w.provider,payload,now()))
+        return work_id, snap
+
+    def add_work(self, work: Work, raw=None):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self._upsert(work, asdict(work) if raw is None else raw)[0]
+
+    def project(self, name, question, criteria=""):
+        if not name.strip() or not question.strip():
+            raise ValueError("Project name and research question are required")
+        with self.db:
+            return self.db.execute("INSERT INTO projects(name,question,criteria,created_at) VALUES(?,?,?,?)",
+                (name.strip(),question.strip(),criteria,now())).lastrowid
+
+    def _candidate(self, project, work):
+        self.db.execute("INSERT OR IGNORE INTO candidates VALUES(?,?,'pending','')", (project,work))
+
+    def candidate(self, project, work):
+        with self.db:
+            self._candidate(project,work)
+
+    def record_search(self, project, provider, query, requested, results=None, error=None):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            run = self.db.execute("INSERT INTO searches(project_id,provider,query,requested,status,detail,at) VALUES(?,?,?,?,?,?,?)",
+                (project,provider,query,requested,"failed" if error is not None else "ok",error or "",now())).lastrowid
+            for rank,(work,raw) in enumerate(results or [],1):
+                work_id,snap = self._upsert(work,raw)
+                self.db.execute("INSERT INTO search_results VALUES(?,?,?,?)", (run,work_id,snap,rank))
+                if project is not None:
+                    self._candidate(project,work_id)
+            return run
+
+    def screen(self, project, work, status, reason):
+        if status not in {"pending","include","exclude"} or not reason.strip():
+            raise ValueError("Screening requires a valid decision and nonblank rationale")
+        with self.db:
+            cursor = self.db.execute("UPDATE candidates SET status=?,reason=? WHERE project_id=? AND work_id=?",
+                (status,reason,project,work))
+            if cursor.rowcount != 1:
+                raise ValueError("Work is not a candidate in this project")
+            self.db.execute("INSERT INTO screening_events(project_id,work_id,status,reason,at) VALUES(?,?,?,?,?)",
+                (project,work,status,reason,now()))
+
+    def search(self, query="", limit=50):
+        if not 1 <= limit <= 1000:
+            raise ValueError("Limit must be between 1 and 1000")
+        tokens = re.findall(r"[^\W_]+",query,flags=re.UNICODE)
+        if not tokens:
+            return self.rows("SELECT * FROM works ORDER BY title,id LIMIT ?", (limit,)) if not query.strip() else []
+        if len(tokens) > 64:
+            raise ValueError("Search has too many tokens")
+        expression = " AND ".join('"' + t + '"' for t in tokens)
+        return self.rows("""SELECT w.* FROM work_fts f JOIN works w ON w.rowid=f.rowid
+            WHERE work_fts MATCH ? ORDER BY bm25(work_fts),w.id LIMIT ?""",(expression,limit))
+
+    def add_document(self, work, locator, content):
+        return self.add_documents(work, [(locator,content)])[0]
+
+    def add_documents(self, work, documents):
+        records = []
+        with self.db:
+            for locator,content in documents:
+                if not locator.strip() or not content.strip():
+                    raise ValueError("Document locator and nonblank text are required")
+                if len(content.encode("utf-8")) > 16_000_000:
+                    raise ValueError("Document exceeds 16 MB text limit")
+                sha = digest(content)
+                doc_id = digest(canonical([work,locator,sha]))
+                self.db.execute("INSERT OR IGNORE INTO documents VALUES(?,?,?,?,?,?)",
+                    (doc_id,work,locator,content,sha,now()))
+                records.append(doc_id)
+        return records
+
+    def claim(self, project, statement):
+        if not statement.strip():
+            raise ValueError("Claim must be nonblank")
+        with self.db:
+            return self.db.execute("INSERT INTO claims(project_id,statement,created_at) VALUES(?,?,?)",
+                (project,statement.strip(),now())).lastrowid
+
+    def link(self, claim, document, start, end, stance, note=""):
+        if stance not in {"supports","contradicts","context"}:
+            raise ValueError("Invalid stance")
+        with self.db:
+            row = self.one("SELECT d.*,c.project_id FROM documents d JOIN claims c ON c.id=? JOIN candidates k ON k.project_id=c.project_id AND k.work_id=d.work_id WHERE d.id=?",(claim,document))
+            content = row["content"]
+            if digest(content) != row["sha256"]:
+                raise ValueError("Document integrity failure")
+            if not 0 <= start < end <= len(content) or not content[start:end].strip():
+                raise ValueError("Invalid evidence span")
+            return self.db.execute("INSERT INTO evidence(claim_id,document_id,start,end,quote,stance,note) VALUES(?,?,?,?,?,?,?)",
+                (claim,document,start,end,content[start:end],stance,note)).lastrowid
+
+    def report(self, project):
+        p = self.one("SELECT * FROM projects WHERE id=?", (project,))
+        candidates = self.rows("""SELECT c.*,w.title,w.doi,w.arxiv FROM candidates c JOIN works w ON w.id=c.work_id
+            WHERE project_id=? ORDER BY w.id""",(project,))
+        counts = {s:sum(c["status"]==s for c in candidates) for s in ("pending","include","exclude")}
+        claims = self.rows("SELECT * FROM claims WHERE project_id=? ORDER BY id",(project,))
+        for c in claims:
+            c["evidence"] = self.rows("""SELECT e.*,d.locator,d.sha256,d.work_id,k.status AS screening_status,w.title,w.doi
+                FROM evidence e JOIN documents d ON d.id=e.document_id JOIN works w ON w.id=d.work_id
+                JOIN candidates k ON k.work_id=d.work_id AND k.project_id=?
+                WHERE claim_id=? ORDER BY e.id""",(project,c["id"]))
+            c["eligible_support"] = sum(e["stance"]=="supports" and e["screening_status"]=="include" for e in c["evidence"])
+            c["eligible_contradictions"] = sum(e["stance"]=="contradicts" and e["screening_status"]=="include" for e in c["evidence"])
+            c["assessment"] = "human review required" if c["eligible_support"] else "no included supporting evidence"
+        return {"project":p,"counts":counts,"candidates":candidates,"claims":claims,
+                "screening_history":self.rows("SELECT * FROM screening_events WHERE project_id=? ORDER BY id",(project,)),
+                "searches":self.rows("SELECT * FROM searches WHERE project_id=? ORDER BY id",(project,))}
+
+    def audit(self):
+        failures = []
+        for d in self.rows("SELECT * FROM documents"):
+            sha = digest(d["content"])
+            if sha != d["sha256"] or digest(canonical([d["work_id"],d["locator"],sha])) != d["id"]:
+                failures.append("document:"+d["id"])
+        for e in self.rows("SELECT e.*,d.content FROM evidence e JOIN documents d ON d.id=e.document_id"):
+            if not 0 <= e["start"] < e["end"] <= len(e["content"]) or e["quote"] != e["content"][e["start"]:e["end"]]:
+                failures.append("evidence:"+str(e["id"]))
+        for s in self.rows("SELECT * FROM snapshots"):
+            if digest(canonical([s["work_id"],s["provider"],s["payload"]])) != s["id"]:
+                failures.append("snapshot:"+s["id"])
+        failures += ["foreign key:"+str(tuple(row)) for row in self.db.execute("PRAGMA foreign_key_check")]
+        integrity = self.db.execute("PRAGMA integrity_check").fetchone()[0]
+        if integrity != "ok":
+            failures.append("sqlite:"+integrity)
+        return {"ok":not failures,"failures":failures,"note":"Integrity checks do not establish scholarly truth or source authenticity."}
+
+    def export(self, project):
+        report = self.report(project)
+        return {"schema":1,"report":report,
+                "works":self.rows("SELECT w.* FROM works w JOIN candidates c ON w.id=c.work_id WHERE c.project_id=? ORDER BY w.id",(project,)),
+                "aliases":self.rows("SELECT a.* FROM aliases a JOIN candidates c ON a.work_id=c.work_id WHERE c.project_id=? ORDER BY a.alias",(project,)),
+                "snapshots":self.rows("SELECT s.* FROM snapshots s JOIN candidates c ON s.work_id=c.work_id WHERE c.project_id=? ORDER BY s.id",(project,)),
+                "documents":self.rows("SELECT d.* FROM documents d JOIN candidates c ON d.work_id=c.work_id WHERE c.project_id=? ORDER BY d.id",(project,)),
+                "search_results":self.rows("SELECT r.* FROM search_results r JOIN searches s ON s.id=r.search_id WHERE s.project_id=? ORDER BY r.search_id,r.rank",(project,))}
