@@ -15,9 +15,10 @@ XLINK="{http://www.w3.org/1999/xlink}href"
 
 def extract_jats(raw,pmcid,expected_doi=""):
     if len(raw)>8_000_000: raise ValueError("XML exceeds size limit")
-    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
-        raise ValueError("DTD or entity declarations are not supported")
-    root=ET.fromstring(raw)
+    text=raw.decode("utf-8-sig")
+    if "\x00" in text or "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
+        raise ValueError("Only UTF-8 XML without DTD or entity declarations is supported")
+    root=ET.fromstring(text)
     if root.tag!="article": raise ValueError("Expected one JATS article")
     meta=root.find("./front/article-meta")
     if meta is None: raise ValueError("Missing article metadata")
@@ -49,6 +50,8 @@ def extract_jats(raw,pmcid,expected_doi=""):
             counters[child.tag]+=1
             key=f"{path}/{child.tag}[{counters[child.tag]}]"
             if child.tag=="p":
+                if any(n.tag in {"fig","table-wrap","table","supplementary-material","media"} for n in child.iter()):
+                    continue
                 text="".join(child.itertext()).strip()
                 if text: docs.append((f"{pmcid}:{key}",text))
             elif child.tag=="sec":

@@ -292,13 +292,14 @@ class Store:
                 failures.append("snapshot:"+s["id"])
         import hashlib
         from .fulltext import extract_jats
+        from .literature import BASE
         for a in self.rows("SELECT a.*,w.doi,s.work_id AS snapshot_work,s.provider,s.payload FROM acquisitions a JOIN works w ON w.id=a.work_id JOIN snapshots s ON s.id=a.snapshot_id"):
             try:
                 raw=a["raw_xml"]
                 sha=hashlib.sha256(raw).hexdigest()
                 url,_,docs=extract_jats(raw,a["pmcid"],a["doi"])
                 snapshot=json.loads(a["payload"])["raw"]
-                if sha!=a["sha256"] or digest(canonical([a["work_id"],a["pmcid"],sha,url]))!=a["id"] or url!=a["license_url"]:
+                if sha!=a["sha256"] or digest(canonical([a["work_id"],a["pmcid"],sha,url]))!=a["id"] or url!=a["license_url"] or a["source_uri"]!=BASE+"/"+a["pmcid"]+"/fullTextXML":
                     raise ValueError("Invalid acquisition identity")
                 if a["snapshot_work"]!=a["work_id"] or a["provider"]!="europepmc" or snapshot.get("pmcid")!=a["pmcid"] or snapshot.get("isOpenAccess")!="Y":
                     raise ValueError("Invalid acquisition provenance")

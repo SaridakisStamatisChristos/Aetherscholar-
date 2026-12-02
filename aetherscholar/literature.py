@@ -64,6 +64,8 @@ def paged_discover(store,query,providers,page_size=20,pages=3,project=None,trans
                 repeated=bool(keys) and all(k in seen for k in keys)
                 if repeated:
                     raise ValueError("Repeated result page")
+                if next_cursor is not None and (not isinstance(next_cursor,str) or len(next_cursor)>4096):
+                    raise ValueError("Invalid next cursor")
                 run=store.record_search(project,name,query,page_size,results=records,page=page+1,cursor=cursor if name=="europepmc" else "")
                 outcomes.append({"provider":name,"page":page+1,"status":"ok","count":len(records),"search_id":run})
                 seen.update(keys)
@@ -72,8 +74,6 @@ def paged_discover(store,query,providers,page_size=20,pages=3,project=None,trans
                 if name=="europepmc":
                     if not next_cursor or next_cursor in cursors:
                         break
-                    if not isinstance(next_cursor,str) or len(next_cursor)>4096:
-                        raise ValueError("Invalid next cursor")
                     cursors.add(next_cursor)
                     cursor=next_cursor
             except (OSError,ValueError,TypeError,KeyError,AttributeError,ET.ParseError) as exc:

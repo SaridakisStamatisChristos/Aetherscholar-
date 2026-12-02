@@ -19,3 +19,6 @@ Provider-neutral optional local/remote models, retrieval across full documents, 
 
 ## v1.0 acceptance
 Verified migrations and backup/restore, provider contracts and live smoke, full UI accessibility and security testing, large-corpus performance benchmark, reproducible systematic-review case study, independent human quality assessment. No release certification until gates are evidenced.
+
+## Campaign G checkpoint
+v0.2 implementation includes Europe PMC, bounded pagination, citation graph, licensed JATS acquisition and local document FTS. See CAMPAIGN_G.md for exact coverage and remaining gates. No assertion of live API verification.
